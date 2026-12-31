@@ -13,6 +13,29 @@ jobs:
       - name: Checkout code
         uses: actions/checkout@v4
 
+      - name: Clone Dobby
+        run: git clone --depth 1 https://github.com/jmpews/Dobby.git dobby_src
+
+      - name: Build Dobby for iOS arm64
+        run: |
+          cd dobby_src
+          cmake -B build \
+            -DCMAKE_SYSTEM_NAME=iOS \
+            -DCMAKE_OSX_ARCHITECTURES=arm64 \
+            -DCMAKE_OSX_SYSROOT=iphoneos \
+            -DCMAKE_OSX_DEPLOYMENT_TARGET=15.0 \
+            -DDOBBY_DEBUG=OFF \
+            -DBUILD_SHARED_LIBS=OFF
+          cmake --build build --config Release -j
+          mkdir -p ../dobby/lib ../dobby/include
+          cp build/libdobby.a ../dobby/lib/
+          cp include/dobby.h ../dobby/include/
+
+      - name: Verify Dobby symbol
+        run: |
+          lipo -info dobby/lib/libdobby.a
+          nm -gU dobby/lib/libdobby.a | grep DobbyHook
+
       - name: Compile .mm to .dylib
         run: |
           SDK_PATH=$(xcrun --sdk iphoneos --show-sdk-path)
@@ -21,8 +44,10 @@ jobs:
             -miphoneos-version-min=15.0 \
             -dynamiclib \
             -fobjc-arc \
+            -O2 \
+            -I dobby/include \
+            -L dobby/lib -ldobby \
             -framework Foundation \
-            -framework UIKit \
             Tweak.mm -o MyTweak.dylib
 
       - name: Sign dylib (ad-hoc)
