@@ -8,6 +8,8 @@ on:
 jobs:
   build:
     runs-on: macos-latest
+    env:
+      IOS_MIN: "15.0"
 
     steps:
       - name: Checkout code
@@ -18,18 +20,22 @@ jobs:
 
       - name: Build Dobby for iOS arm64
         run: |
+          set -e
           cd dobby_src
           cmake -B build \
             -DCMAKE_SYSTEM_NAME=iOS \
+            -DCMAKE_SYSTEM_PROCESSOR=arm64 \
             -DCMAKE_OSX_ARCHITECTURES=arm64 \
             -DCMAKE_OSX_SYSROOT=iphoneos \
-            -DCMAKE_OSX_DEPLOYMENT_TARGET=15.0 \
+            -DCMAKE_OSX_DEPLOYMENT_TARGET=$IOS_MIN \
             -DDOBBY_DEBUG=OFF \
             -DBUILD_SHARED_LIBS=OFF
           cmake --build build --config Release -j
-          mkdir -p ../dobby/lib ../dobby/include
-          cp build/libdobby.a ../dobby/lib/
-          cp include/dobby.h ../dobby/include/
+          cd ..
+          mkdir -p dobby/lib dobby/include
+          cp dobby_src/build/libdobby.a dobby/lib/
+          DOBBY_H=$(find dobby_src -name dobby.h | head -n1)
+          cp "$DOBBY_H" dobby/include/
 
       - name: Verify Dobby symbol
         run: |
@@ -38,10 +44,11 @@ jobs:
 
       - name: Compile .mm to .dylib
         run: |
+          set -e
           SDK_PATH=$(xcrun --sdk iphoneos --show-sdk-path)
           clang++ -arch arm64 \
             -isysroot "$SDK_PATH" \
-            -miphoneos-version-min=15.0 \
+            -miphoneos-version-min=$IOS_MIN \
             -dynamiclib \
             -fobjc-arc \
             -O2 \
@@ -51,8 +58,7 @@ jobs:
             Tweak.mm -o MyTweak.dylib
 
       - name: Sign dylib (ad-hoc)
-        run: |
-          codesign -f -s - MyTweak.dylib
+        run: codesign -f -s - MyTweak.dylib
 
       - name: Upload artifact
         uses: actions/upload-artifact@v4
